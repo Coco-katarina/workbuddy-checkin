@@ -1,5 +1,24 @@
 # 变更日志
 
+## [1.1.0] - 2026-12-30
+
+### 新增
+
+- 兼容 WorkBuddy 5.9+ `sym-v1` 加密登录态：新增 `scripts/_decrypt.js` 与 `scripts/checkin.py`，通过当前 WorkBuddy 可执行文件以 Electron Node 模式读取原生密钥。
+- 新增成长中心玩法：派猫猫出行、旅行领奖、7 日连登兑换与抽奖。
+- 新增 `--growth-only`、`--travel-only`、`--all-tiers` 参数，支持独立执行成长中心或猫猫出行任务。
+- Windows PowerShell 入口在 WorkBuddy 进程环境中自动选择 Python/Electron 兼容链路。
+
+### 修复
+
+- 成长中心只读接口与写接口分别使用 `codebuddy.cn` / `www.codebuddy.cn`，避免 404。
+- 只读状态模式不再触发旅行领奖或其他写操作。
+- 所有写请求不自动重试；兑换与抽奖使用 UUID `client_token` 保证幂等。
+
+### 文档
+
+- 更新 `SKILL.md` 与 `README.md`，补充完整用法、接口说明与定时任务示例。
+
 ## [1.0.3] - 2026-08-12
 
 ### 修复

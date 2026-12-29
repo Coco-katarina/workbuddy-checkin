@@ -22,6 +22,19 @@
 $ErrorActionPreference = "Continue"
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# WorkBuddy >= 5.9 的 sym-v1 加密登录态由 Python + Electron 兼容脚本处理。
+# 仅在当前 WorkBuddy 进程环境（WORKBUDDY_APP_PATH）下启用，其他环境继续走下方 Node/Electron 逻辑。
+$PythonCheckin = Join-Path $ScriptDir "checkin.py"
+$PythonDecrypt = Join-Path $ScriptDir "_decrypt.js"
+if ($env:WORKBUDDY_APP_PATH -and (Test-Path $PythonCheckin) -and (Test-Path $PythonDecrypt)) {
+    $PythonBin = Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if ($PythonBin) {
+        & $PythonBin $PythonCheckin --json
+        exit $LASTEXITCODE
+    }
+}
+
 $DecryptJs = Join-Path $ScriptDir "decrypt-token.js"
 $SkillRoot = Split-Path -Parent $ScriptDir
 $LogDir = Join-Path $SkillRoot "logs"

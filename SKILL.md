@@ -1,14 +1,18 @@
 ---
 name: workbuddy-checkin
-description: WorkBuddy 每日积分自动签到。自动解密本地登录令牌，调用官方签到 API 完成每日积分领取（100 积分/天，连续第 7 天 1000 积分），并支持配置定时任务。触发词：WorkBuddy 签到、每日积分、check-in、credits。
-version: "1.0.3"
+description: WorkBuddy 每日积分自动签到，并联动派猫猫出行、旅行领奖、7 日连登兑换和抽奖。自动解密本地登录令牌，调用官方接口完成每日积分领取和成长中心玩法，支持配置定时任务。触发词：WorkBuddy 签到、每日积分、派猫猫出行、猫猫旅行、七日兑换、抽奖、check-in、credits。
+version: "1.1.0"
 license: MIT
 ---
 
 # WorkBuddy 每日积分签到
 
-自动领取 WorkBuddy 每日积分（100 积分/天，连续第 7 天 1000 积分）。
-全流程在本机完成：读取本地登录态 → 调用腾讯官方签到接口。无后端服务。
+自动领取 WorkBuddy 每日积分（100 积分/天，连续第 7 天 1000 积分），并联动成长中心玩法：
+- 派猫猫出行：已到达先领礼物，空闲时派遣下一趟，旅行中只报告预计返回时间。
+- 7 日连登兑换：默认仅兑换 `7d` 档；`--all-tiers` 可兑换所有已解锁档位。
+- 抽奖：兑换后重新查询机会，有机会时抽一次；实物奖提示填写收件信息。
+
+全流程在本机完成：读取本地登录态 → 调用腾讯官方接口。无后端服务。所有写请求均不自动重试，避免重复领取或重复抽奖。
 
 ## 原理
 
@@ -36,9 +40,11 @@ workbuddy-checkin/
 ├── references/
 │   └── dependencies.md         # 依赖清单与平台差异
 └── scripts/
-    ├── decrypt-token.js        # 解密令牌（跨平台）
+    ├── decrypt-token.js        # 解密令牌（跨平台，旧版/明文登录态）
+    ├── _decrypt.js             # WorkBuddy 5.9+ sym-v1 加密登录态解密
+    ├── checkin.py              # Windows 5.9+ 加密登录态签到实现
     ├── checkin.sh              # macOS / Linux / Git Bash
-    ├── checkin.ps1             # Windows PowerShell
+    ├── checkin.ps1             # Windows PowerShell（自动选择兼容链路）
     ├── setup.sh                # macOS / Linux 一键安装
     └── setup.ps1               # Windows 一键安装
 ```
@@ -96,7 +102,44 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 powershell -ExecutionPolicy Bypass -File scripts\checkin.ps1
 ```
 
-前提：本机已安装并**登录** WorkBuddy 桌面端；系统已安装 Node.js（v5.3.8+ 主路径）。
+WorkBuddy 5.9+（sym-v1 加密登录态）在本机 WorkBuddy 进程环境中会自动改用 `scripts/checkin.py` + `scripts/_decrypt.js`：通过 `ELECTRON_RUN_AS_NODE=1` 调用当前 WorkBuddy 可执行文件读取原生密钥并解密。也可直接运行：
+```powershell
+# 每日签到 + 猫猫出行 + 7 日兑换 + 抽奖（默认完整流程）
+python scripts/checkin.py --json
+
+# 只查状态，不执行任何写操作
+python scripts/checkin.py --status --json
+
+# 只执行成长中心玩法，不处理每日签到
+python scripts/checkin.py --growth-only --json
+
+# 只执行猫猫出行领奖与派遣，不处理签到、兑换和抽奖
+python scripts/checkin.py --travel-only --json
+
+# 兑换所有已解锁连登档位（默认仅 7d）
+python scripts/checkin.py --all-tiers --json
+```
+
+前提：本机已安装并**登录** WorkBuddy 桌面端；系统已安装 Node.js（v5.3.8+ 主路径）。5.9+ 加密登录态另需 Python 3；脚本优先使用 `WORKBUDDY_APP_PATH` 推导当前 WorkBuddy 可执行文件。
+
+## 成长中心玩法接口
+
+当前版本实测（2026-12-30）：
+
+- 只读状态使用 `https://codebuddy.cn`：
+  - `GET /activity/growth/buddy/travel/status`
+  - `GET /activity/growth/buddy/travel/config`
+  - `GET /activity/growth/redeem/summary`
+  - `GET /activity/growth/lottery/summary`
+- 写操作使用 `https://www.codebuddy.cn`：
+  - `POST /activity/growth/buddy/travel/claim`
+  - `POST /activity/growth/buddy/travel/depart`
+  - `POST /activity/growth/redeem`
+  - `POST /activity/growth/lottery/draw`
+- 兑换与抽奖请求体必须携带 `client_token`（UUID），用于服务端幂等。
+- 可用环境变量 `WORKBUDDY_GROWTH_DOMAIN` / `WORKBUDDY_GROWTH_WRITE_DOMAIN` 覆盖上述域名。
+
+> 这些成长中心接口来自客户端/网页端实际调用链，属于第三方逆向兼容实现，可能随活动调整变化。
 
 ## 设置定时任务
 
