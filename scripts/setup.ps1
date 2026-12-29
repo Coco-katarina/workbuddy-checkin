@@ -22,6 +22,20 @@ $DecryptJs = Join-Path $ScriptDir "decrypt-token.js"
 
 Write-Output "== WorkBuddy 每日签到 · 环境检查 =="
 
+# WorkBuddy >= 5.9 的 sym-v1 加密登录态：优先验证 Python + Electron 兼容链路。
+$PythonCheckin = Join-Path $ScriptDir "checkin.py"
+$PythonDecrypt = Join-Path $ScriptDir "_decrypt.js"
+if ($env:WORKBUDDY_APP_PATH -and (Test-Path $PythonCheckin) -and (Test-Path $PythonDecrypt)) {
+    $PythonBin = Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if ($PythonBin) {
+        & $PythonBin $PythonCheckin --status --json
+        if ($LASTEXITCODE -eq 0) {
+            Write-Output "✅ 加密登录态兼容链路可用（Python + Electron）。"
+            exit 0
+        }
+    }
+}
+
 # ---------- 探测 Node（v5.3.8+ 新版明文登录态优先用 Node 直读）----------
 function Find-Node {
     if ($env:WB_CHECKIN_NODE -and (Test-Path $env:WB_CHECKIN_NODE)) { return $env:WB_CHECKIN_NODE }

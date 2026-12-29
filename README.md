@@ -1,16 +1,19 @@
 # workbuddy-checkin
 
-> WorkBuddy（原 CodeBuddy）每日积分自动签到 Skill —— 全本机运行，无后端，令牌不落盘。
+> WorkBuddy（原 CodeBuddy）每日积分自动签到与成长中心玩法 Skill —— 全本机运行，无后端，令牌不落盘。
 
-每天自动领取 WorkBuddy「Buddy 加油站」的 100 积分（连续第 7 天 1000 积分），再也不怕忘记签到断连。
+每天自动领取 WorkBuddy「Buddy 加油站」的 100 积分（连续第 7 天 1000 积分），并联动派猫猫出行、7 日连登兑换和抽奖。
 
 ## 它做了什么
 
-1. 读取本机 WorkBuddy 桌面端的登录态（v5.3.8+ 明文 JSON / 旧版 state.vscdb 自动探测）
-2. 调用腾讯官方签到接口 `copilot.tencent.com/billing/meter/daily-checkin`
-3. 幂等：今日已签到自动跳过，支持一天多时间点补签
+1. 读取本机 WorkBuddy 桌面端的登录态（v5.3.8+ 明文 JSON / 5.9+ sym-v1 加密 / 旧版 state.vscdb 自动探测）
+2. 调用腾讯官方签到接口完成每日积分领取
+3. 派猫猫出行：到达后领奖，空闲时派遣下一趟
+4. 7 日连登兑换：默认仅兑换 `7d`，可扩展所有已解锁档位
+5. 抽奖：兑换后重新查询机会，有机会时抽一次
+6. 幂等：今日已签到自动跳过，写请求不自动重试
 
-**不做什么**：不点 GUI 按钮（Electron `isTrusted` 过滤使模拟点击无效）、不上传令牌给第三方、不写入日志。
+**不做什么**：不点 GUI 按钮（Electron `isTrusted` 过滤使模拟点击无效）、不上传令牌给第三方、不把令牌写入日志。
 
 ## 最简方式：WorkBuddy 内置 Skill 目录（推荐小白）
 
@@ -74,6 +77,7 @@ WorkBuddy 会读取目录里的 `SKILL.md`，理解签到逻辑，并自动创�
 
 - 已安装并**登录** WorkBuddy 桌面端（[官网下载](https://www.codebuddy.cn/work/)）
 - 系统已安装 Node.js 20+（[nodejs.org](https://nodejs.org)）
+- WorkBuddy 5.9+ 加密登录态需 Python 3；脚本会优先根据 `WORKBUDDY_APP_PATH` 定位当前客户端
 
 ### Windows（PowerShell）
 
@@ -85,7 +89,16 @@ cd workbuddy-checkin
 # 2. 环境检查（验证令牌链路）
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 
-# 3. 立即签到
+# 3. 立即执行完整流程（签到 + 猫猫 + 7 日兑换 + 抽奖）
+python scripts/checkin.py --json
+
+# 只查状态，不执行写操作
+python scripts/checkin.py --status --json
+
+# 只跑猫猫出行
+python scripts/checkin.py --travel-only --json
+
+# 也可继续使用 PowerShell 入口
 powershell -ExecutionPolicy Bypass -File scripts\checkin.ps1
 ```
 
@@ -104,8 +117,10 @@ bash scripts/checkin.sh
 ```
 
 预期输出：
-- `签到成功！领取 OK credit=100 streak_days=N` → 当日领取成功
-- `今日已签到，无需重复领取` → 已领过，幂等结束
+- 每日签到：领取成功 / 今日已领取
+- 猫猫出行：领取旅行礼物 / 已派遣 / 旅行中及预计返回时间
+- 7 日兑换：积分、能量、补登卡、抽奖机会到账
+- 抽奖：奖品名称；实物奖提示填写收件信息
 
 ## 设置定时任务
 
@@ -135,7 +150,7 @@ crontab -e
 | 项目 | 说明 |
 |------|------|
 | 令牌存储 | 仅内存使用，管道即时消费，**不落盘、不回显、不写日志** |
-| 网络访问 | 仅 `copilot.tencent.com` 官方接口，**不访问任何第三方** |
+| 网络访问 | 仅 `www.workbuddy.cn` / `codebuddy.cn` / `www.codebuddy.cn` 官方接口，**不访问任何第三方** |
 | 日志内容 | 仅积分 / 连续天数 / 成功失败，**绝不含令牌** |
 | 系统修改 | 只读登录态文件，**不修改 WorkBuddy 本体** |
 | 自动安装 | Electron 下载默认关闭，需显式 `WB_CHECKIN_AUTO_INSTALL_ELECTRON=1` |
@@ -150,8 +165,10 @@ workbuddy-checkin/
 ├── CHANGELOG.md                  # 变更日志
 ├── scripts/
 │   ├── decrypt-token.js          # 令牌读取（新版明文 Node / 旧版 Electron safeStorage）
+│   ├── _decrypt.js               # WorkBuddy 5.9+ sym-v1 加密登录态解密
+│   ├── checkin.py                # Windows 5.9+ 与成长中心玩法实现
 │   ├── checkin.sh                # macOS / Linux / Git Bash
-│   ├── checkin.ps1               # Windows PowerShell
+│   ├── checkin.ps1               # Windows PowerShell（自动选择兼容链路）
 │   ├── setup.sh                  # macOS / Linux 环境检查
 │   └── setup.ps1                 # Windows 环境检查
 └── references/
@@ -163,10 +180,10 @@ workbuddy-checkin/
 | 现象 | 原因 | 处理 |
 |------|------|------|
 | PS 解析报错（字符串缺少终止符） | 无 BOM 被 GBK 误读 | 给 ps1 加 UTF-8 BOM（本仓库已含） |
-| HTTP 401 | 令牌过期 / 读到旧版 state.vscdb | 打开 WorkBuddy 刷新登录态；确认用 v1.0.3+ |
+| HTTP 401 | 令牌过期 / 读到旧版 state.vscdb | 打开 WorkBuddy 刷新登录态；确认用 v1.1.0+ |
 | 幂等场景报 PARSE_ERR | ConvertFrom-Json 解析 400 响应失败 | 加 code=10001 前置判断（本仓库已修复） |
 | 找不到登录态 | WorkBuddy 未登录 | 打开桌面端登录一次 |
-| Windows 持续 401 | 旧版只探 %APPDATA%，实际在 %LOCALAPPDATA% | 用 v1.0.3+（本仓库已修复） |
+| Windows 持续 401 | 旧版只探 %APPDATA%，实际在 %LOCALAPPDATA% | 用 v1.1.0+（本仓库已修复） |
 
 ## 致谢
 
